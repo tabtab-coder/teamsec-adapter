@@ -134,3 +134,10 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
 }
+
+# Simulated external bank: API key -> bank (tenant). Demo keys only.
+BANK_API_KEYS = {
+    'bank001-secret': 'BANK001',
+    'bank002-secret': 'BANK002',
+    'bank003-secret': 'BANK003',
+}
