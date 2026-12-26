@@ -8,4 +8,6 @@ name = "rust_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.30.1", features = ["extension-module"] }
+chrono = { version = "0.4.46", default-features = false }
+pyo3 = { version = "0.30.1", features = ["chrono", "extension-module", "rust_decimal"] }
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }

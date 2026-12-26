@@ -32,32 +32,32 @@ class Loan(models.Model):
     # Who and what
     loan_account_number = models.CharField(max_length=64)
     customer_id = models.CharField(max_length=64)
-    customer_type = models.CharField(max_length=16)
+    customer_type = models.CharField(max_length=16, null=True)
     loan_status_code = models.CharField(max_length=16)
-    days_past_due = models.PositiveIntegerField()
+    days_past_due = models.PositiveIntegerField(null=True)
 
     # Installment counts
     total_installment_count = models.PositiveIntegerField()
-    outstanding_installment_count = models.PositiveIntegerField()
-    paid_installment_count = models.PositiveIntegerField()
-    grace_period_months = models.PositiveIntegerField()
-    installment_frequency = models.PositiveIntegerField()
+    outstanding_installment_count = models.PositiveIntegerField(null=True)
+    paid_installment_count = models.PositiveIntegerField(null=True)
+    grace_period_months = models.PositiveIntegerField(null=True)
+    installment_frequency = models.PositiveIntegerField(null=True)
 
     # Amounts
     original_loan_amount = models.DecimalField(max_digits=18, decimal_places=2)
     outstanding_principal_balance = models.DecimalField(max_digits=18, decimal_places=2)
-    total_interest_amount = models.DecimalField(max_digits=18, decimal_places=2)
-    kkdf_amount = models.DecimalField(max_digits=18, decimal_places=2)
-    bsmv_amount = models.DecimalField(max_digits=18, decimal_places=2)
+    total_interest_amount = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    kkdf_amount = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    bsmv_amount = models.DecimalField(max_digits=18, decimal_places=2, null=True)
 
     # Rates
     nominal_interest_rate = models.DecimalField(max_digits=10, decimal_places=6)
-    kkdf_rate = models.DecimalField(max_digits=10, decimal_places=6)
-    bsmv_rate = models.DecimalField(max_digits=10, decimal_places=6)
+    kkdf_rate = models.DecimalField(max_digits=10, decimal_places=6, null=True)
+    bsmv_rate = models.DecimalField(max_digits=10, decimal_places=6, null=True)
 
     # Dates
     loan_start_date = models.DateField()
-    first_payment_date = models.DateField()
+    first_payment_date = models.DateField(null=True)
     final_maturity_date = models.DateField()
     loan_closing_date = models.DateField(null=True)  # empty while the loan is open
 
@@ -103,16 +103,16 @@ class Installment(models.Model):
 
     # Amounts
     installment_amount = models.DecimalField(max_digits=18, decimal_places=2)
-    principal_component = models.DecimalField(max_digits=18, decimal_places=2)
-    interest_component = models.DecimalField(max_digits=18, decimal_places=2)
-    kkdf_component = models.DecimalField(max_digits=18, decimal_places=2)
-    bsmv_component = models.DecimalField(max_digits=18, decimal_places=2)
+    principal_component = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    interest_component = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    kkdf_component = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    bsmv_component = models.DecimalField(max_digits=18, decimal_places=2, null=True)
 
     # Still to be paid
-    remaining_principal = models.DecimalField(max_digits=18, decimal_places=2)
-    remaining_interest = models.DecimalField(max_digits=18, decimal_places=2)
-    remaining_kkdf = models.DecimalField(max_digits=18, decimal_places=2)
-    remaining_bsmv = models.DecimalField(max_digits=18, decimal_places=2)
+    remaining_principal = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    remaining_interest = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    remaining_kkdf = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    remaining_bsmv = models.DecimalField(max_digits=18, decimal_places=2, null=True)
 
     class Meta:
         constraints = [
@@ -121,3 +121,45 @@ class Installment(models.Model):
                 name="unique_installment",
             )
         ]
+
+
+class SyncRun(models.Model):
+    """One attempt to copy a bank's data into the warehouse."""
+
+    class Status(models.TextChoices):
+        RUNNING = "RUNNING"
+        SUCCESS = "SUCCESS"
+        FAILED = "FAILED"
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    loan_type = models.CharField(max_length=16, choices=LoanType.choices)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.RUNNING)
+    message = models.TextField(blank=True)  # why it failed
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True)
+
+    # The bank's versions of the data, to know later if there is something new.
+    credit_version = models.PositiveIntegerField(null=True)
+    payment_plan_version = models.PositiveIntegerField(null=True)
+
+    loan_count = models.PositiveIntegerField(default=0)
+    installment_count = models.PositiveIntegerField(default=0)
+    error_count = models.PositiveIntegerField(default=0)
+    warning_count = models.PositiveIntegerField(default=0)
+
+
+class ValidationIssue(models.Model):
+    """One problem found in the bank's data during a sync."""
+
+    class Severity(models.TextChoices):
+        ERROR = "ERROR"  # the sync is rejected
+        WARNING = "WARNING"  # the data is loaded, but something looks wrong
+
+    sync_run = models.ForeignKey(SyncRun, on_delete=models.CASCADE, related_name="issues")
+    severity = models.CharField(max_length=16, choices=Severity.choices)
+    file_kind = models.CharField(max_length=16)  # credit | payment_plan
+    row_number = models.PositiveIntegerField(null=True)  # position in the bank's data, from 1
+    record_key = models.CharField(max_length=128, blank=True)  # LOAN_1 or LOAN_1#2
+    column = models.CharField(max_length=64, blank=True)
+    value = models.CharField(max_length=200, blank=True)
+    reason = models.CharField(max_length=200)
