@@ -4,6 +4,7 @@ fetch from the bank -> normalize (R5) -> validate (R4) -> replace the old data
 """
 
 import logging
+from datetime import timedelta
 
 import requests
 from django.conf import settings
@@ -16,6 +17,8 @@ from .validators import Validator
 
 
 logger = logging.getLogger(__name__)
+
+GIVE_UP_AFTER = timedelta(minutes=10)  # a sync that runs longer has probably died with the server
 
 
 class SyncError(Exception):

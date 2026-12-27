@@ -1,0 +1,5 @@
+loan_account_number;installment_number;actual_payment_date;scheduled_payment_date;installment_amount;principal_component;interest_component;kkdf_component;bsmv_component;installment_status;remaining_principal;remaining_interest;remaining_kkdf;remaining_bsmv
+B1_NEW_1;1;;2025-02-15;6720;6000;600;90;30;A;6000;600;90;30
+B1_NEW_2;1;;2025-02-15;13440;12000;1200;180;60;A;12000;1200;180;60
+B1_NEW_3;1;;2025-02-15;20160;18000;1800;270;90;A;18000;1800;270;90
+B1_NEW_4;1;;2025-02-15;26880;24000;2400;360;120;A;24000;2400;360;120

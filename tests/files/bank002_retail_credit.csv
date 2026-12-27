@@ -1,0 +1,6 @@
+customer_id;customer_type;loan_account_number;loan_status_code;days_past_due;final_maturity_date;total_installment_count;outstanding_installment_count;paid_installment_count;first_payment_date;original_loan_amount;outstanding_principal_balance;nominal_interest_rate;total_interest_amount;kkdf_rate;kkdf_amount;bsmv_rate;bsmv_amount;grace_period_months;installment_frequency;loan_start_date;loan_closing_date;insurance_included;customer_district_code;customer_province_code;internal_rating;external_rating
+B2_CUST_1;I;B2_RETAIL_1;K;0;20250215;1;0;1;20250215;6000;0;45;600;15;90;5;30;0;1;20250115;20250215;E;DISTRICT_A;PROVINCE_1;2;1010
+B2_CUST_2;I;B2_RETAIL_2;Kapalı;0;2025-02-15;1;0;1;20250215;6000.00;0;45%;600;15;90;5;30;0;1;2025-01-15;20250215;E;DISTRICT_A;PROVINCE_2;2;1020
+B2_CUST_3;I;B2_RETAIL_3;KAPALI;0;15.02.2025;1;0;1;20250215;6.000,00;0;%45;600;15;90;5;30;0;1;15.01.2025;20250215;E;DISTRICT_A;PROVINCE_3;2;1030
+B2_CUST_4;I;B2_RETAIL_4;Paid;0;15/02/2025;1;0;1;20250215;6,000.00;0;0.45;600;15;90;5;30;0;1;15/01/2025;20250215;E;DISTRICT_A;PROVINCE_1;2;1040
+B2_CUST_5;I;B2_RETAIL_5;Closed;0;20250215;1;0;1;20250215;6000,00;0;4500 bps;600;15;90;5;30;0;1;20250115;20250215;E;DISTRICT_A;PROVINCE_2;2;1050

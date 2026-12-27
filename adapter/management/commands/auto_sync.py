@@ -6,7 +6,6 @@ Runs next to the server, in its own terminal, until it is stopped with Ctrl+C.
 """
 
 import time
-from datetime import timedelta
 
 import requests
 from django.core.management.base import BaseCommand
@@ -14,10 +13,9 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from adapter.models import LoanType, SyncRun, Tenant
-from adapter.sync import SyncError, fetch_pages, sync
+from adapter.sync import GIVE_UP_AFTER, SyncError, fetch_pages, sync
 
 CHECK_EVERY = 60  # seconds
-GIVE_UP_AFTER = timedelta(minutes=30)  # a sync that runs longer has probably died with the server
 
 
 class Command(BaseCommand):

@@ -240,7 +240,7 @@ fn only_digits(text: &str) -> bool {
 fn parse_loan_status(text: &str) -> Result<&'static str, String> {
     match simplify(text).as_str() {
         "a" | "acik" | "aktif" | "active" => Ok("ACTIVE"),
-        "k" | "kapali" => Ok("CLOSED"),
+        "k" | "kapali" | "paid" | "closed" => Ok("CLOSED"),
         _ => Err("unknown loan status".to_string()),
     }
 }

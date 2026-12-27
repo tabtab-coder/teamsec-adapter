@@ -4,6 +4,7 @@ import requests
 import rust_core
 from django.conf import settings
 from django.db import connection
+from django.utils import timezone
 from requests_toolbelt import MultipartEncoder
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -12,7 +13,7 @@ from rest_framework.views import APIView
 from adapter.charts import get_charts
 from adapter.models import Installment, Loan, LoanType, SyncRun
 from adapter.profiling import profile
-from adapter.sync import get_api_key, sync
+from adapter.sync import GIVE_UP_AFTER, get_api_key, sync
 
 from .models import TenantUser
 from .tenants import check_tenant
@@ -93,6 +94,11 @@ class SyncView(APIView):
         run = SyncRun.objects.filter(tenant_id=tenant_id, loan_type=loan_type).order_by("-id").first()
         if run is None:
             return Response({"detail": "never synced"}, status=404)
+
+        # If the server stopped during a sync, nobody changed its status.
+        if run.status == SyncRun.Status.RUNNING and run.started_at < timezone.now() - GIVE_UP_AFTER:
+            run.status = SyncRun.Status.FAILED
+            run.message = "the sync was interrupted"
 
         # Errors first: "ERROR" comes before "WARNING" in the alphabet.
         issues = run.issues.order_by("severity", "id")[:ISSUES_SHOWN]

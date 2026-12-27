@@ -10,6 +10,7 @@ stores the latest version per tenant and loan type. Work in progress.
 - `api/`: REST API
 - `rust_core/`: Rust module for the per-row work, called from Python
 - `tests/`: tests
+- `tests/files/`: small CSV files for testing manually, see `docs/testing.md`
 
 ## Setup
 
@@ -25,6 +26,11 @@ python3.12 -m venv .venv
 .venv/bin/python manage.py runserver
 ```
 
+Check it at http://localhost:8000/api/health.
+
+Environment variables: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`,
+`DJANGO_SECRET_KEY`, `DJANGO_DEBUG` (`1` or `0`), `DJANGO_ALLOWED_HOSTS` (comma-separated).
+
 # virtual env:
 ```bash
 source .venv/bin/activate
@@ -36,18 +42,23 @@ source .venv/bin/activate
 .venv/bin/python manage.py migrate
 ```
 
-# tests
+## Tests
+
+get PostgreSQL running 
+
 ```bash
-.venv/bin/pytest
-.venv/bin/pytest        # all tests
-.venv/bin/pytest -v     # show each test name
-.venv/bin/pytest tests/test_setup.py::test_health_reaches_database_and_rust   # just one
+.venv/bin/pytest                           # all tests
+.venv/bin/pytest -v                        # show each test name
+
+.venv/bin/pytest tests/test_setup.py
+.venv/bin/pytest tests/test_api.py
+.venv/bin/pytest tests/test_scenarios.py
 ```
 
-Check it at http://localhost:8000/api/health.
+- `tests/test_setup.py`: the database and the Rust module work
+- `tests/test_scenarios.py`: the four scenarios from the task (banks are separate, loan types are separate, new data replaces old data, invalid data keeps the old data)
+- `tests/test_api.py`: login, and no access to another bank's data on any endpoint
 
-Environment variables: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`,
-`DJANGO_SECRET_KEY`, `DJANGO_DEBUG` (`1` or `0`), `DJANGO_ALLOWED_HOSTS` (comma-separated).
 
 ## Simulated bank
 

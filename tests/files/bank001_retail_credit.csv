@@ -1,0 +1,3 @@
+customer_id;customer_type;loan_account_number;loan_status_code;days_past_due;final_maturity_date;total_installment_count;outstanding_installment_count;paid_installment_count;first_payment_date;original_loan_amount;outstanding_principal_balance;nominal_interest_rate;total_interest_amount;kkdf_rate;kkdf_amount;bsmv_rate;bsmv_amount;grace_period_months;installment_frequency;loan_start_date;loan_closing_date;insurance_included;customer_district_code;customer_province_code;internal_rating;external_rating
+B1_CUST_1;I;B1_RETAIL_1;A;0;20250215;1;1;0;20250215;6000;6000;45;600;15;90;5;30;0;1;20250115;;E;DISTRICT_A;PROVINCE_1;2;1010
+B1_CUST_2;I;B1_RETAIL_2;A;0;20250215;1;1;0;20250215;12000;12000;45;1200;15;180;5;60;0;1;20250115;;E;DISTRICT_A;PROVINCE_2;2;1020
