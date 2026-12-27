@@ -141,3 +141,6 @@ BANK_API_KEYS = {
     'bank002-secret': 'BANK002',
     'bank003-secret': 'BANK003',
 }
+
+# Where the adapter finds the bank's web service.
+BANK_URL = os.environ.get('BANK_URL', 'http://localhost:8000/bank')

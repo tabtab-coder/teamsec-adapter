@@ -71,10 +71,16 @@ curl -H "X-API-Key: bank001-secret" \
      "http://localhost:8000/bank/data?loan_type=RETAIL&file_kind=credit"
 ```
 
-Data comes 1,000 rows at a time. For the next page, send `after` with the `next` value
-of the previous page; `next` is `null` on the last page. If `version` differs between
-pages, or the answer is `409`, the data changed: start again from the first page.
+Data comes 1,000 rows at a time. For the next page, send `after` with the `next` value of the previous page; `next` is `null` on the last page. If `version` differs between pages, or the answer is `409`, the data changed: start again from the first page.
 
-The task doesn't define the update format. `/bank/update` accepts a CSV with the same
-columns as the upload. Rows with an existing key (loan number, plus installment number
-for payment plans) are replaced, and new ones are added.
+The task doesn't define the update format. `/bank/update` accepts a CSV with the same columns as the upload. Rows with an existing key (loan number, plus installment number for payment plans) are replaced, and new ones are added.
+
+## Sync
+
+Copies one bank's data into the warehouse. The server must be running, because the data is read from the bank's web service (`BANK_URL`, default `http://localhost:8000/bank`).
+
+```bash
+.venv/bin/python manage.py sync BANK001 RETAIL
+```
+
+The new data replaces the old in one transaction. If anything fails, such as the validation, the old data stays and the reason is saved in `SyncRun` and `ValidationIssue`.
