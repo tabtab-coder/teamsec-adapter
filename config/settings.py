@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+from datetime import timedelta
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -132,8 +133,12 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Every API endpoint requires authentication unless it explicitly opts out.
 REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework_simplejwt.authentication.JWTAuthentication'],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
 }
+
+# How long a login lasts.
+SIMPLE_JWT = {'ACCESS_TOKEN_LIFETIME': timedelta(hours=1)}
 
 # Simulated external bank: API key -> bank (tenant). Demo keys only.
 BANK_API_KEYS = {

@@ -84,6 +84,7 @@ class Loan(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["tenant", "loan_type", "loan_account_number"], name="unique_loan")
         ]
+        indexes = [models.Index(fields=["tenant", "loan_type", "id"])]  # reading page by page
 
 
 class Installment(models.Model):
@@ -121,6 +122,7 @@ class Installment(models.Model):
                 name="unique_installment",
             )
         ]
+        indexes = [models.Index(fields=["tenant", "loan_type", "id"])]  # reading page by page
 
 
 class SyncRun(models.Model):

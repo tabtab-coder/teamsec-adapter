@@ -84,3 +84,52 @@ Copies one bank's data into the warehouse. The server must be running, because t
 ```
 
 The new data replaces the old in one transaction. If anything fails, such as the validation, the old data stays and the reason is saved in `SyncRun` and `ValidationIssue`.
+
+## Large files
+
+Files are never loaded into memory as a whole: the CSV is read row by row and saved in
+batches of 5,000, and the sync fetches, checks and saves 1,000 rows at a time.
+
+Measured with a 204MB payment plan (2.4 million rows) and its 35MB credit file, on a
+laptop in debug mode:
+
+| Step | Time | Peak memory |
+|---|---|---|
+| Upload to the bank (payment plan) | about 2 minutes | about 210MB |
+| Sync to the warehouse (both files) | about 4.5 minutes | about 180MB |
+
+To make the test files, copy the samples 9 times. Each copy gets its own loan numbers:
+
+```bash
+.venv/bin/python scripts/make_large_csv.py ../retail_credit_masked.csv large_credit.csv 9
+.venv/bin/python scripts/make_large_csv.py ../retail_payment_plan_masked.csv large_payment_plan.csv 9
+```
+
+## Login
+
+The API uses JWT. Every request needs a token, except the login itself and `/api/health`.
+Each user belongs to one bank (`TenantUser`).
+
+To create a user:
+1. Run `.venv/bin/python manage.py createsuperuser` once, and log in at http://localhost:8000/admin/.
+2. Under **Users**, add a user, such as `bank001`.
+3. Under **Tenant users**, choose that user and their bank.
+
+```bash
+curl -d "username=bank001" -d "password=<password>" http://localhost:8000/api/login
+curl -H "Authorization: Bearer <access>" http://localhost:8000/api/me
+```
+
+The login answers with a token called `access`, which is valid for one hour.
+
+## Reading the data
+
+Returns a bank's loans from the warehouse, 100 at a time. `tenant_id` must be the
+user's own bank, otherwise the answer is `403`.
+
+```bash
+curl -H "Authorization: Bearer <access>" \
+     "http://localhost:8000/api/data?tenant_id=BANK001&loan_type=RETAIL"
+```
+
+Add `file_kind=payment_plan` for the installments, and `after=<next>` for the next page.
