@@ -13,6 +13,11 @@
     .scroll { overflow: auto; max-height: 400px; }
     table { border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid #ddd; }
+    .bars { display: flex; gap: 2px; width: 500px; }
+    .bars div { height: 14px; border-radius: 0 4px 4px 0; }
+    .paid, .loans { background: #2a78d6; }
+    .open { background: #eb6834; }
+    .key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
     [hidden] { display: none; }
   </style>
 </head>
@@ -39,11 +44,34 @@
   </p>
 
   <section>
+    <h2>Upload a CSV</h2>
+    <form id="upload-form">
+      <select id="upload-kind" aria-label="Kind of file">
+        <option value="credit">Loans (credit)</option>
+        <option value="payment_plan">Installments (payment plan)</option>
+      </select>
+      <input id="upload-file" type="file" accept=".csv" aria-label="CSV file" required>
+      <button id="upload-button">Upload</button>
+    </form>
+    <p id="upload-message"></p>
+  </section>
+
+  <section>
     <h2>Sync</h2>
     <button id="sync-button">Sync now</button>
     <p id="sync-message"></p>
     <p id="issue-count"></p>
     <div class="scroll"><table id="issue-table"></table></div>
+  </section>
+
+  <section>
+    <h2>Amount due per month</h2>
+    <table id="due-chart"></table>
+  </section>
+
+  <section>
+    <h2>New loans per month</h2>
+    <table id="loans-chart"></table>
   </section>
 
   <p>
@@ -133,7 +161,35 @@ async function showMainPage() {
   get("login-page").hidden = true;
   get("main-page").hidden = false;
   showSync();
+  showCharts();
   showDataAndStatistics();
+}
+
+// ---------- Upload ----------
+
+// Sends the file to the bank, for the loan type chosen at the top of the page.
+async function uploadFile(event) {
+  event.preventDefault();
+  const loanType = get("loan-type").value;
+  const form = new FormData();
+  form.append("tenant_id", tenantId);
+  form.append("loan_type", loanType);
+  form.append("file_kind", get("upload-kind").value);
+  form.append("file", get("upload-file").files[0]);
+
+  get("upload-button").disabled = true;
+  get("upload-message").className = "";
+  get("upload-message").textContent = "Uploading...";
+  const answer = await callApi("upload", "POST", form);
+  get("upload-button").disabled = false;
+
+  if (answer.status === 200) {
+    get("upload-message").textContent =
+      "Uploaded " + answer.data.row_count + " rows for " + loanType + ". Once both files are uploaded, click Sync now.";
+  } else {
+    get("upload-message").className = "error";
+    get("upload-message").textContent = "Failed: " + answer.data.detail;
+  }
 }
 
 // ---------- Sync ----------
@@ -179,6 +235,7 @@ async function showSync() {
   // The sync has just finished: show the new data.
   if (syncWasRunning && run.status !== "RUNNING") {
     syncWasRunning = false;
+    showCharts();
     showDataAndStatistics();
   }
 }
@@ -187,6 +244,61 @@ function showIssues(run) {
   get("issue-count").textContent =
     run.error_count + " errors and " + run.warning_count + " warnings. The first " + run.issues.length + " are listed:";
   showTable("issue-table", run.issues);
+}
+
+// ---------- Charts ----------
+
+async function showCharts() {
+  const loanType = get("loan-type").value;
+  const answer = await callApi("charts?tenant_id=" + tenantId + "&loan_type=" + loanType);
+  if (answer.status !== 200 || loanType !== get("loan-type").value) return;
+  showBars("due-chart", answer.data.due_per_month, ["paid", "open"]);
+  showBars("loans-chart", answer.data.loans_per_month, ["loans"]);
+}
+
+// Draws one line per month: the month, its bars, and the numbers.
+// `names` are the values to draw, such as ["paid", "open"]. Each has its color in the CSS above.
+function showBars(id, months, names) {
+  const table = get(id);
+  table.textContent = "";
+  if (months.length === 0) {
+    table.insertRow().insertCell().textContent = "No data yet.";
+    return;
+  }
+
+  // The header also explains the colors.
+  const header = table.insertRow();
+  header.append(document.createElement("th"), document.createElement("th"));
+  for (const name of names) {
+    const cell = document.createElement("th");
+    const key = document.createElement("span");
+    key.className = "key " + name;
+    cell.append(key, name);
+    header.append(cell);
+  }
+
+  // The month with the highest total fills the whole width.
+  let highest = 0;
+  for (const month of months) {
+    let total = 0;
+    for (const name of names) total += Number(month[name]);
+    if (total > highest) highest = total;
+  }
+
+  for (const month of months) {
+    const line = table.insertRow();
+    line.insertCell().textContent = month.month.slice(0, 7); // 2025-03-01 -> 2025-03
+    const bars = document.createElement("div");
+    bars.className = "bars";
+    line.insertCell().append(bars);
+    for (const name of names) {
+      const bar = document.createElement("div");
+      bar.className = name;
+      bar.style.width = (100 * month[name]) / highest + "%";
+      bars.append(bar);
+      line.insertCell().textContent = formatNumber(month[name]);
+    }
+  }
 }
 
 // ---------- Data and statistics ----------
@@ -272,8 +384,9 @@ function showTable(id, rows) {
 
 get("login-form").onsubmit = logIn;
 get("logout-button").onclick = function () { showLoginPage(""); };
+get("upload-form").onsubmit = uploadFile;
 get("sync-button").onclick = startSync;
-get("loan-type").onchange = function () { showSync(); showDataAndStatistics(); };
+get("loan-type").onchange = function () { showSync(); showCharts(); showDataAndStatistics(); };
 get("file-kind").onchange = showDataAndStatistics;
 get("first-button").onclick = function () { showData(0); };
 get("next-button").onclick = function () { showData(nextPage); };

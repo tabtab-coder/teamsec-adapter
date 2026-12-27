@@ -167,3 +167,12 @@ missing values for all. Add `file_kind=payment_plan` for the installments.
 curl -H "Authorization: Bearer <access>" \
      "http://localhost:8000/api/profiling?tenant_id=BANK001&loan_type=RETAIL"
 ```
+
+## Website
+
+Open http://localhost:8000 and log in with a user that belongs to a bank. The page uploads
+CSV files, starts a sync and shows its validation issues, two charts, the data and the statistics.
+The charts use `GET /api/charts?tenant_id=BANK001&loan_type=RETAIL`.
+
+Uploads go through `POST /api/upload`, which passes the file on to the bank. This way the
+bank's API key stays on the server.

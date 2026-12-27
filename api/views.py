@@ -1,14 +1,18 @@
 import threading
 
+import requests
 import rust_core
+from django.conf import settings
 from django.db import connection
+from requests_toolbelt import MultipartEncoder
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from adapter.charts import get_charts
 from adapter.models import Installment, Loan, LoanType, SyncRun
 from adapter.profiling import profile
-from adapter.sync import sync
+from adapter.sync import get_api_key, sync
 
 from .models import TenantUser
 from .tenants import check_tenant
@@ -136,3 +140,45 @@ class ProfilingView(APIView):
             return Response({"detail": "file_kind must be credit or payment_plan"}, status=400)
 
         return Response(profile(tenant_id, loan_type, file_kind))
+
+
+class UploadView(APIView):
+    """POST /api/upload   form fields: tenant_id, loan_type, file_kind, file
+
+    Passes the file on to the bank, so that the browser never sees the bank's API key.
+    """
+
+    def post(self, request):
+        tenant_id = request.data.get("tenant_id")
+        check_tenant(request, tenant_id)
+        file = request.FILES.get("file")
+        if file is None:
+            return Response({"detail": "no file sent"}, status=400)
+
+        # MultipartEncoder sends the file in small pieces instead of loading it into memory.
+        form = MultipartEncoder(
+            {
+                "loan_type": request.data.get("loan_type", ""),
+                "file_kind": request.data.get("file_kind", ""),
+                "file": ("data.csv", file.file, "text/csv"),
+            }
+        )
+        headers = {"X-API-Key": get_api_key(tenant_id), "Content-Type": form.content_type}
+        try:
+            answer = requests.post(f"{settings.BANK_URL}/upload", data=form, headers=headers, timeout=600)
+            return Response(answer.json(), status=answer.status_code)
+        except requests.RequestException:
+            return Response({"detail": "the bank can't be reached"}, status=502)
+
+
+class ChartsView(APIView):
+    """GET /api/charts?tenant_id=BANK001&loan_type=RETAIL: totals per month"""
+
+    def get(self, request):
+        tenant_id = request.query_params.get("tenant_id")
+        loan_type = request.query_params.get("loan_type")
+        check_tenant(request, tenant_id)
+        if loan_type not in LoanType.values:
+            return Response({"detail": "loan_type must be RETAIL or COMMERCIAL"}, status=400)
+
+        return Response(get_charts(tenant_id, loan_type))
