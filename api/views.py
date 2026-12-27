@@ -1,15 +1,20 @@
+import threading
+
 import rust_core
 from django.db import connection
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from adapter.models import Installment, Loan, LoanType
+from adapter.models import Installment, Loan, LoanType, SyncRun
+from adapter.profiling import profile
+from adapter.sync import sync
 
 from .models import TenantUser
 from .tenants import check_tenant
 
 PAGE_SIZE = 100
+ISSUES_SHOWN = 200
 
 
 class HealthView(APIView):
@@ -60,3 +65,74 @@ class DataView(APIView):
         records = list(rows.order_by("id").values()[:PAGE_SIZE])
         next_after = records[-1]["id"] if len(records) == PAGE_SIZE else None
         return Response({"next": next_after, "records": records})
+
+
+class SyncView(APIView):
+    def post(self, request):
+        """POST /api/sync {tenant_id, loan_type}: starts a sync and answers right away."""
+        tenant_id = request.data.get("tenant_id")
+        loan_type = request.data.get("loan_type")
+        check_tenant(request, tenant_id)
+        if loan_type not in LoanType.values:
+            return Response({"detail": "loan_type must be RETAIL or COMMERCIAL"}, status=400)
+
+        run = SyncRun.objects.create(tenant_id=tenant_id, loan_type=loan_type)
+        threading.Thread(target=sync_in_background, args=[run]).start()
+        return Response({"id": run.id, "status": run.status}, status=202)
+
+    def get(self, request):
+        """GET /api/sync?tenant_id=BANK001&loan_type=RETAIL: the latest sync and its issues."""
+        tenant_id = request.query_params.get("tenant_id")
+        loan_type = request.query_params.get("loan_type")
+        check_tenant(request, tenant_id)
+
+        run = SyncRun.objects.filter(tenant_id=tenant_id, loan_type=loan_type).order_by("-id").first()
+        if run is None:
+            return Response({"detail": "never synced"}, status=404)
+
+        # Errors first: "ERROR" comes before "WARNING" in the alphabet.
+        issues = run.issues.order_by("severity", "id")[:ISSUES_SHOWN]
+        return Response(
+            {
+                "id": run.id,
+                "status": run.status,
+                "message": run.message,
+                "started_at": run.started_at,
+                "finished_at": run.finished_at,
+                "loan_count": run.loan_count,
+                "installment_count": run.installment_count,
+                "error_count": run.error_count,
+                "warning_count": run.warning_count,
+                "issues": issues.values(
+                    "severity", "file_kind", "row_number", "record_key", "column", "value", "reason"
+                ),
+            }
+        )
+
+
+def sync_in_background(run):
+    try:
+        sync(run)
+    finally:
+        connection.close()  # each thread opens its own database connection
+
+
+class ProfilingView(APIView):
+    """GET /api/profiling?tenant_id=BANK001&loan_type=RETAIL
+
+    Statistics for every column of the bank's loans, or of its installments
+    with file_kind=payment_plan.
+    """
+
+    def get(self, request):
+        tenant_id = request.query_params.get("tenant_id")
+        loan_type = request.query_params.get("loan_type")
+        file_kind = request.query_params.get("file_kind", "credit")
+
+        check_tenant(request, tenant_id)
+        if loan_type not in LoanType.values:
+            return Response({"detail": "loan_type must be RETAIL or COMMERCIAL"}, status=400)
+        if file_kind not in ("credit", "payment_plan"):
+            return Response({"detail": "file_kind must be credit or payment_plan"}, status=400)
+
+        return Response(profile(tenant_id, loan_type, file_kind))

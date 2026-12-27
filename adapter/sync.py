@@ -3,9 +3,11 @@
 fetch from the bank -> normalize (R5) -> validate (R4) -> replace the old data
 """
 
+import logging
+
 import requests
 from django.conf import settings
-from django.db import DatabaseError, reset_queries, transaction
+from django.db import reset_queries, transaction
 from django.utils import timezone
 
 from .models import Installment, Loan, SyncRun, ValidationIssue
@@ -13,13 +15,16 @@ from .normalizers import normalize_rows
 from .validators import Validator
 
 
+logger = logging.getLogger(__name__)
+
+
 class SyncError(Exception):
     """The sync can't continue. The old data stays."""
 
 
-def sync(tenant_id, loan_type):
-    """Replaces the bank's loans and installments of this loan type. Returns the SyncRun."""
-    run = SyncRun.objects.create(tenant_id=tenant_id, loan_type=loan_type)
+def sync(run):
+    """Replaces the bank's loans and installments. `run` is a new SyncRun; the result is saved in it."""
+    tenant_id, loan_type = run.tenant_id, run.loan_type
     validator = Validator()
 
     try:
@@ -29,37 +34,40 @@ def sync(tenant_id, loan_type):
 
             # Loans first: the installments are checked against them.
             for page in fetch_pages(tenant_id, loan_type, "credit"):
-                run.credit_version = page["version"]
                 normalized_rows, problematic_rows = normalize_rows(page["records"], "credit")
                 validator.check_loans(normalized_rows, problematic_rows)
                 if validator.is_valid:  # after an error, only keep checking
                     save_rows(Loan, tenant_id, loan_type, normalized_rows)
+            run.credit_version = page["version"]  # only once the whole file was read
 
             for page in fetch_pages(tenant_id, loan_type, "payment_plan"):
-                run.payment_plan_version = page["version"]
                 normalized_rows, problematic_rows = normalize_rows(page["records"], "payment_plan")
                 validator.check_installments(normalized_rows, problematic_rows)
                 if validator.is_valid:
                     save_rows(Installment, tenant_id, loan_type, normalized_rows)
+            run.payment_plan_version = page["version"]
 
             if not validator.is_valid:
                 raise SyncError("validation failed")
         run.status = SyncRun.Status.SUCCESS
-    except (SyncError, requests.RequestException, DatabaseError) as error:
+    except Exception as error:  # catch everything, or the run would stay RUNNING
+        if not isinstance(error, SyncError):
+            logger.exception("sync of %s %s failed", tenant_id, loan_type)
         run.status = SyncRun.Status.FAILED
         run.message = str(error)
 
     # Saved after the transaction, so the issues are kept when the data is not.
+    for issue in validator.issues:
+        issue.sync_run = run
+    ValidationIssue.objects.bulk_create(validator.issues)
+
+    # The status is saved last: once it says SUCCESS or FAILED, everything else is there.
     run.loan_count = validator.rows_checked["credit"]
     run.installment_count = validator.rows_checked["payment_plan"]
     run.error_count = validator.counts["ERROR"]
     run.warning_count = validator.counts["WARNING"]
     run.finished_at = timezone.now()
     run.save()
-    for issue in validator.issues:
-        issue.sync_run = run
-    ValidationIssue.objects.bulk_create(validator.issues)
-    return run
 
 
 def fetch_pages(tenant_id, loan_type, file_kind):

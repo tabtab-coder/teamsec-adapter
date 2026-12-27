@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loan data</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 16px; color: #222; }
+    section { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    h2 { margin-top: 0; font-size: 18px; }
+    input, select, button { font-size: 15px; padding: 6px 10px; }
+    .error { color: #b3261e; }
+    .scroll { overflow: auto; max-height: 400px; }
+    table { border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid #ddd; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+
+<section id="login-page">
+  <h2>Log in</h2>
+  <form id="login-form">
+    <input id="username" placeholder="Username" aria-label="Username" autocomplete="username" required>
+    <input id="password" placeholder="Password" aria-label="Password" type="password" autocomplete="current-password" required>
+    <button>Log in</button>
+  </form>
+  <p id="login-message" class="error"></p>
+</section>
+
+<div id="main-page" hidden>
+  <h1 id="bank-name"></h1>
+  <p>
+    <select id="loan-type" aria-label="Loan type">
+      <option value="RETAIL">Retail</option>
+      <option value="COMMERCIAL">Commercial</option>
+    </select>
+    <button id="logout-button">Log out</button>
+  </p>
+
+  <section>
+    <h2>Sync</h2>
+    <button id="sync-button">Sync now</button>
+    <p id="sync-message"></p>
+    <p id="issue-count"></p>
+    <div class="scroll"><table id="issue-table"></table></div>
+  </section>
+
+  <p>
+    Show:
+    <select id="file-kind" aria-label="Loans or installments">
+      <option value="credit">Loans</option>
+      <option value="payment_plan">Installments</option>
+    </select>
+  </p>
+
+  <section>
+    <h2>Data</h2>
+    <button id="first-button">First page</button>
+    <button id="next-button">Next page</button>
+    <p id="data-message"></p>
+    <div class="scroll"><table id="data-table"></table></div>
+  </section>
+
+  <section>
+    <h2>Statistics</h2>
+    <p id="statistics-message"></p>
+    <div class="scroll"><table id="statistics-table"></table></div>
+  </section>
+</div>
+
+<script>
+let tenantId = "";
+let timer = null;
+let syncWasRunning = false;
+let nextPage = null; // where the next page of the data table starts
+
+function get(id) {
+  return document.getElementById(id);
+}
+
+// ---------- Talking to the API ----------
+
+// Sends a request with the login token. Returns the status and the answer.
+async function callApi(path, method = "GET", body = null) {
+  const response = await fetch("/api/" + path, {
+    method: method,
+    headers: { Authorization: "Bearer " + sessionStorage.getItem("token") },
+    body: body,
+  });
+  if (response.status === 401) {
+    showLoginPage("Please log in.");
+  }
+  return { status: response.status, data: await response.json() };
+}
+
+// ---------- Login ----------
+
+function showLoginPage(message) {
+  clearTimeout(timer);
+  sessionStorage.removeItem("token");
+  get("login-message").textContent = message;
+  get("login-page").hidden = false;
+  get("main-page").hidden = true;
+}
+
+async function logIn(event) {
+  event.preventDefault(); // don't reload the page
+  const form = new FormData();
+  form.append("username", get("username").value);
+  form.append("password", get("password").value);
+
+  const response = await fetch("/api/login", { method: "POST", body: form });
+  if (!response.ok) {
+    showLoginPage("Wrong username or password.");
+    return;
+  }
+  const data = await response.json();
+  sessionStorage.setItem("token", data.access);
+  get("password").value = "";
+  showMainPage();
+}
+
+async function showMainPage() {
+  const answer = await callApi("me");
+  if (answer.status !== 200) return;
+  if (answer.data.tenant_id === null) {
+    showLoginPage("This user doesn't belong to a bank.");
+    return;
+  }
+  tenantId = answer.data.tenant_id;
+  get("bank-name").textContent = tenantId;
+  get("login-page").hidden = true;
+  get("main-page").hidden = false;
+  showSync();
+  showDataAndStatistics();
+}
+
+// ---------- Sync ----------
+
+async function startSync() {
+  get("sync-button").disabled = true;
+  const form = new FormData();
+  form.append("tenant_id", tenantId);
+  form.append("loan_type", get("loan-type").value);
+  await callApi("sync", "POST", form);
+  syncWasRunning = true;
+  showSync();
+}
+
+// Shows the latest sync. While it is running, looks again after 2 seconds.
+async function showSync() {
+  clearTimeout(timer);
+  const loanType = get("loan-type").value;
+  const answer = await callApi("sync?tenant_id=" + tenantId + "&loan_type=" + loanType);
+  if (loanType !== get("loan-type").value) return; // the user chose another loan type meanwhile
+
+  const run = answer.data;
+  get("sync-button").disabled = run.status === "RUNNING";
+  get("sync-message").className = run.status === "FAILED" ? "error" : "";
+  get("issue-count").textContent = "";
+  showTable("issue-table", []);
+
+  if (answer.status === 404) {
+    get("sync-message").textContent = "Not synced yet.";
+  } else if (run.status === "RUNNING") {
+    get("sync-message").textContent = "Syncing...";
+    syncWasRunning = true;
+    timer = setTimeout(showSync, 2000);
+  } else if (run.status === "FAILED") {
+    get("sync-message").textContent = "Failed: " + run.message + ". The old data was kept.";
+    showIssues(run);
+  } else if (run.status === "SUCCESS") {
+    get("sync-message").textContent =
+      "Success: " + run.loan_count + " loans and " + run.installment_count + " installments.";
+    showIssues(run);
+  }
+
+  // The sync has just finished: show the new data.
+  if (syncWasRunning && run.status !== "RUNNING") {
+    syncWasRunning = false;
+    showDataAndStatistics();
+  }
+}
+
+function showIssues(run) {
+  get("issue-count").textContent =
+    run.error_count + " errors and " + run.warning_count + " warnings. The first " + run.issues.length + " are listed:";
+  showTable("issue-table", run.issues);
+}
+
+// ---------- Data and statistics ----------
+
+function showDataAndStatistics() {
+  showData(0);
+  showStatistics();
+}
+
+// What the user has chosen, as the end of a URL.
+function getSelection() {
+  return "tenant_id=" + tenantId + "&loan_type=" + get("loan-type").value + "&file_kind=" + get("file-kind").value;
+}
+
+// Shows the 100 rows that come after the row with this id.
+async function showData(after) {
+  const selection = getSelection();
+  const answer = await callApi("data?" + selection + "&after=" + after);
+  if (answer.status !== 200 || selection !== getSelection()) return; // the user chose something else meanwhile
+
+  nextPage = answer.data.next;
+  get("next-button").disabled = nextPage === null;
+  get("data-message").textContent = answer.data.records.length === 0 ? "No data yet." : "";
+  showTable("data-table", answer.data.records);
+}
+
+async function showStatistics() {
+  get("statistics-message").textContent = "Calculating...";
+  showTable("statistics-table", []);
+  const selection = getSelection();
+  const answer = await callApi("profiling?" + selection);
+  if (answer.status !== 200 || selection !== getSelection()) return;
+
+  // Every row gets the same columns, so numbers and categories fit in one table.
+  const rows = [];
+  for (const column of answer.data.columns) {
+    rows.push({
+      column: column.name,
+      min: formatNumber(column.min),
+      max: formatNumber(column.max),
+      average: formatNumber(column.avg),
+      "std. dev.": formatNumber(column.stddev),
+      unique: column.unique,
+      "most frequent": column.most_frequent,
+      "missing %": column.missing_percent,
+    });
+  }
+  get("statistics-message").textContent = answer.data.row_count + " rows";
+  showTable("statistics-table", rows);
+}
+
+// 65617.74793 -> 65,617.7479. Empty for columns without this statistic.
+function formatNumber(value) {
+  if (value === undefined || value === null) return "";
+  return Number(value).toLocaleString("en-US", { maximumFractionDigits: 4 });
+}
+
+// ---------- Tables ----------
+
+// Shows a list of objects as a table, with one column per key.
+// textContent keeps it safe: text from a CSV file is never run as HTML.
+function showTable(id, rows) {
+  const table = get(id);
+  table.textContent = ""; // empty the table
+  if (rows.length === 0) return;
+
+  const columns = Object.keys(rows[0]);
+  const header = table.insertRow();
+  for (const column of columns) {
+    const cell = document.createElement("th");
+    cell.textContent = column;
+    header.append(cell);
+  }
+  for (const row of rows) {
+    const line = table.insertRow();
+    for (const column of columns) {
+      line.insertCell().textContent = row[column];
+    }
+  }
+}
+
+// ---------- Start ----------
+
+get("login-form").onsubmit = logIn;
+get("logout-button").onclick = function () { showLoginPage(""); };
+get("sync-button").onclick = startSync;
+get("loan-type").onchange = function () { showSync(); showDataAndStatistics(); };
+get("file-kind").onchange = showDataAndStatistics;
+get("first-button").onclick = function () { showData(0); };
+get("next-button").onclick = function () { showData(nextPage); };
+
+if (sessionStorage.getItem("token")) {
+  showMainPage();
+}
+</script>
+</body>
+</html>

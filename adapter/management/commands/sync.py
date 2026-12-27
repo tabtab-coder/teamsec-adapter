@@ -15,7 +15,8 @@ class Command(BaseCommand):
         if not Tenant.objects.filter(id=options["tenant_id"]).exists():
             raise CommandError(f"unknown tenant {options['tenant_id']}")
 
-        run = sync(options["tenant_id"], options["loan_type"])
+        run = SyncRun.objects.create(tenant_id=options["tenant_id"], loan_type=options["loan_type"])
+        sync(run)
         result = (
             f"{run.status}: {run.loan_count} loans and {run.installment_count} installments checked, "
             f"{run.error_count} errors, {run.warning_count} warnings"

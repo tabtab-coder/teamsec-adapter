@@ -133,3 +133,37 @@ curl -H "Authorization: Bearer <access>" \
 ```
 
 Add `file_kind=payment_plan` for the installments, and `after=<next>` for the next page.
+
+## Syncing through the API
+
+The sync runs in the background, so the answer comes right away (`202`). `GET` shows how
+the latest sync is going: `RUNNING`, `SUCCESS` or `FAILED`, with the first 200 validation issues.
+
+```bash
+curl -H "Authorization: Bearer <access>" -d tenant_id=BANK001 -d loan_type=RETAIL \
+     http://localhost:8000/api/sync
+
+curl -H "Authorization: Bearer <access>" \
+     "http://localhost:8000/api/sync?tenant_id=BANK001&loan_type=RETAIL"
+```
+
+## Automatic sync
+
+Checks every minute whether a bank has new data, by comparing the bank's version numbers
+with those of the latest sync, and syncs only if they differ. Run it next to the server,
+in its own terminal:
+
+```bash
+.venv/bin/python manage.py auto_sync
+```
+
+## Profiling
+
+Statistics for every column in the warehouse: min, max, average and standard deviation for
+numbers, unique values and the most frequent one for categories, and the percentage of
+missing values for all. Add `file_kind=payment_plan` for the installments.
+
+```bash
+curl -H "Authorization: Bearer <access>" \
+     "http://localhost:8000/api/profiling?tenant_id=BANK001&loan_type=RETAIL"
+```
