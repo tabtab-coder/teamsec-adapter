@@ -1,8 +1,4 @@
 # Financial Data Integration Adapter
-
-Pulls loan portfolios from a simulated bank, normalizes and validates them, and
-stores the latest version per tenant and loan type. Work in progress.
-
 ## Layout
 
 - `external_bank/`: simulated bank web service
@@ -12,11 +8,28 @@ stores the latest version per tenant and loan type. Work in progress.
 - `tests/`: tests
 - `tests/files/`: small CSV files for testing manually, see `docs/testing.md`
 
-## Setup
+## Multi-tenant design
 
-Requirements: Python 3.12, a Rust toolchain, and PostgreSQL with a database
-`teamsec` owned by user `teamsec` (password `teamsec`). The user needs `CREATEDB`
-to run the tests.
+`Loan` (`credit` için) ve `Installment` (`payment_plan` için) olmak üzere iki farklı tablo bulunuyor ve tüm bankalar bu tabloları paylaşıyor.
+
+Her satırda `tenant_id` (`BANK001`, `BANK002`, `BANK003`) ve `loan_type` (`COMMERCIAL`, `RETAIL`) sütunları var. Bu şekilde banka başına yeni bir tablo açılmasına gerek kalmıyor.
+Her banka için ayrı tablo, schema veya veritabanı daha güçlü bir ayrım sağlardı, ama tablolardaki her değişikliği her banka için tekrarlamak gerekirdi.
+
+Her kullanıcı tek bir bankaya ait. Başka bir bankanın verisini isterse, API `403` döndürüyor. Testler bunu, banka verisi kullanan her endpoint için kontrol ediyor.
+
+## Kurulum
+
+Gereksinimler: Python 3.12, Rust toolchain ve PostgreSQL.
+
+Önce veritabanını ve kullanıcısını oluşturun (kullanıcı adı, şifre ve veritabanı adı: `teamsec`):
+
+```bash
+psql -d postgres -c "CREATE USER teamsec WITH PASSWORD 'teamsec' CREATEDB" -c "CREATE DATABASE teamsec OWNER teamsec"
+```
+
+`CREATEDB` izni testler için gerekli: `pytest` her çalıştığında geçici bir veritabanı oluşturup siliyor.
+
+Sonra projeyi kurup server'ı başlatın:
 
 ```bash
 python3.12 -m venv .venv
@@ -27,6 +40,12 @@ python3.12 -m venv .venv
 ```
 
 Check it at http://localhost:8000/api/health.
+
+Yeni veriyi her dakika kontrol edip otomatik sync yapmak için, ayrı bir terminalde:
+
+```bash
+.venv/bin/python manage.py auto_sync
+```
 
 Environment variables: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`,
 `DJANGO_SECRET_KEY`, `DJANGO_DEBUG` (`1` or `0`), `DJANGO_ALLOWED_HOSTS` (comma-separated).
@@ -44,7 +63,7 @@ source .venv/bin/activate
 
 ## Tests
 
-get PostgreSQL running 
+PostgreSQL has to be running.
 
 ```bash
 .venv/bin/pytest                           # all tests
@@ -59,131 +78,68 @@ get PostgreSQL running
 - `tests/test_scenarios.py`: the four scenarios from the task (banks are separate, loan types are separate, new data replaces old data, invalid data keeps the old data)
 - `tests/test_api.py`: login, and no access to another bank's data on any endpoint
 
+## API kullanım örnekleri
 
-## Simulated bank
+Komutlar proje klasöründen, server çalışırken denenebilir. `loan_type`: `RETAIL` veya `COMMERCIAL`, `file_kind`: `credit` veya `payment_plan`.
 
-Each bank sends its own key in the `X-API-Key` header, and the key decides whose
-data is read or changed. Demo keys: `bank001-secret`, `bank002-secret`, `bank003-secret`.
+### 1. Banka: CSV yükleme
 
-| Endpoint | What it does |
-|---|---|
-| `POST /bank/upload` | Replaces a dataset with a CSV file |
-| `POST /bank/update` | Adds rows, or replaces rows with the same key |
-| `GET /bank/data` | Returns the current data as JSON, page by page |
-
-`loan_type` is `RETAIL` or `COMMERCIAL`; `file_kind` is `credit` or `payment_plan`.
-Files must be UTF-8 and semicolon-separated.
+Banka `X-API-Key` ile tanınıyor (`bank001-secret`, `bank002-secret`, `bank003-secret`). Sync için iki dosya da gerekli.
 
 ```bash
 curl -H "X-API-Key: bank001-secret" -F loan_type=RETAIL -F file_kind=credit \
-     -F "file=@../retail_credit_masked.csv" http://localhost:8000/bank/upload
+     -F "file=@tests/files/bank001_retail_credit.csv" http://localhost:8000/bank/upload
 
-curl -H "X-API-Key: bank001-secret" \
-     "http://localhost:8000/bank/data?loan_type=RETAIL&file_kind=credit"
+curl -H "X-API-Key: bank001-secret" -F loan_type=RETAIL -F file_kind=payment_plan \
+     -F "file=@tests/files/bank001_retail_payment_plan.csv" http://localhost:8000/bank/upload
 ```
 
-Data comes 1,000 rows at a time. For the next page, send `after` with the `next` value of the previous page; `next` is `null` on the last page. If `version` differs between pages, or the answer is `409`, the data changed: start again from the first page.
+`/bank/upload` eski veriyi tamamen değiştiriyor. `/bank/update` aynı alanlarla çalışıyor, ama sadece dosyadaki satırları güncelliyor veya ekliyor.
 
-The task doesn't define the update format. `/bank/update` accepts a CSV with the same columns as the upload. Rows with an existing key (loan number, plus installment number for payment plans) are replaced, and new ones are added.
-
-## Sync
-
-Copies one bank's data into the warehouse. The server must be running, because the data is read from the bank's web service (`BANK_URL`, default `http://localhost:8000/bank`).
+Bankadaki ham veri, JSON olarak:
 
 ```bash
-.venv/bin/python manage.py sync BANK001 RETAIL
+curl -H "X-API-Key: bank001-secret" "http://localhost:8000/bank/data?loan_type=RETAIL&file_kind=credit"
 ```
 
-The new data replaces the old in one transaction. If anything fails, such as the validation, the old data stays and the reason is saved in `SyncRun` and `ValidationIssue`.
+### 2. Login
 
-## Large files
-
-Files are never loaded into memory as a whole: the CSV is read row by row and saved in
-batches of 5,000, and the sync fetches, checks and saves 1,000 rows at a time.
-
-Measured with a 204MB payment plan (2.4 million rows) and its 35MB credit file, on a
-laptop in debug mode:
-
-| Step | Time | Peak memory |
-|---|---|---|
-| Upload to the bank (payment plan) | about 2 minutes | about 210MB |
-| Sync to the warehouse (both files) | about 4.5 minutes | about 180MB |
-
-To make the test files, copy the samples 9 times. Each copy gets its own loan numbers:
+Önce bir kullanıcı gerekli: `.venv/bin/python manage.py createsuperuser` ile admin oluşturun, http://localhost:8000/admin/ adresinde **Users** altında `bank001` kullanıcısını ekleyin ve **Tenant users** altında `BANK001`'e bağlayın.
 
 ```bash
-.venv/bin/python scripts/make_large_csv.py ../retail_credit_masked.csv large_credit.csv 9
-.venv/bin/python scripts/make_large_csv.py ../retail_payment_plan_masked.csv large_payment_plan.csv 9
+curl -d username=bank001 -d "password=<password>" http://localhost:8000/api/login
 ```
 
-## Login
-
-The API uses JWT. Every request needs a token, except the login itself and `/api/health`.
-Each user belongs to one bank (`TenantUser`).
-
-To create a user:
-1. Run `.venv/bin/python manage.py createsuperuser` once, and log in at http://localhost:8000/admin/.
-2. Under **Users**, add a user, such as `bank001`.
-3. Under **Tenant users**, choose that user and their bank.
+Cevaptaki `access` değeri token, 1 saat geçerli. Aşağıdaki komutlar için:
 
 ```bash
-curl -d "username=bank001" -d "password=<password>" http://localhost:8000/api/login
-curl -H "Authorization: Bearer <access>" http://localhost:8000/api/me
+TOKEN="<access>"
 ```
 
-The login answers with a token called `access`, which is valid for one hour.
-
-## Reading the data
-
-Returns a bank's loans from the warehouse, 100 at a time. `tenant_id` must be the
-user's own bank, otherwise the answer is `403`.
+### 3. Sync başlatma: `POST /api/sync`
 
 ```bash
-curl -H "Authorization: Bearer <access>" \
-     "http://localhost:8000/api/data?tenant_id=BANK001&loan_type=RETAIL"
+curl -H "Authorization: Bearer $TOKEN" -d tenant_id=BANK001 -d loan_type=RETAIL http://localhost:8000/api/sync
 ```
 
-Add `file_kind=payment_plan` for the installments, and `after=<next>` for the next page.
-
-## Syncing through the API
-
-The sync runs in the background, so the answer comes right away (`202`). `GET` shows how
-the latest sync is going: `RUNNING`, `SUCCESS` or `FAILED`, with the first 200 validation issues.
+Sync arka planda çalışıyor, cevap hemen geliyor (`202`). Sonucu görmek için:
 
 ```bash
-curl -H "Authorization: Bearer <access>" -d tenant_id=BANK001 -d loan_type=RETAIL \
-     http://localhost:8000/api/sync
-
-curl -H "Authorization: Bearer <access>" \
-     "http://localhost:8000/api/sync?tenant_id=BANK001&loan_type=RETAIL"
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/sync?tenant_id=BANK001&loan_type=RETAIL"
 ```
 
-## Automatic sync
+`status`: `RUNNING`, `SUCCESS` veya `FAILED`. Validation hataları `issues` içinde.
 
-Checks every minute whether a bank has new data, by comparing the bank's version numbers
-with those of the latest sync, and syncs only if they differ. Run it next to the server,
-in its own terminal:
+### 4. Veriyi okuma: `GET /api/data`
 
 ```bash
-.venv/bin/python manage.py auto_sync
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/data?tenant_id=BANK001&loan_type=RETAIL"
 ```
 
-## Profiling
+Her sayfada 100 satır var. Sonraki sayfa için `&after=<next>`, taksitler için `&file_kind=payment_plan` ekleyin.
 
-Statistics for every column in the warehouse: min, max, average and standard deviation for
-numbers, unique values and the most frequent one for categories, and the percentage of
-missing values for all. Add `file_kind=payment_plan` for the installments.
+### 5. İstatistikler: `GET /api/profiling`
 
 ```bash
-curl -H "Authorization: Bearer <access>" \
-     "http://localhost:8000/api/profiling?tenant_id=BANK001&loan_type=RETAIL"
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/profiling?tenant_id=BANK001&loan_type=RETAIL"
 ```
-
-## Website
-
-Open http://localhost:8000 and log in with a user that belongs to a bank. The page uploads
-CSV files, starts a sync and shows its validation issues, two charts, the data and the statistics.
-The charts use `GET /api/charts?tenant_id=BANK001&loan_type=RETAIL`.
-
-Uploads go through `POST /api/upload`, which passes the file on to the bank. This way the
-bank's API key stays on the server.

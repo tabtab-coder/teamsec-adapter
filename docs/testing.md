@@ -1,8 +1,5 @@
 # How to test the app by hand
-
 Upload a small file from `tests/files/` (5 rows or fewer), and compare the result with this page. The data in the files is invented.
-
-**Note:** an upload replaces the data that is there: here, BANK001's retail and commercial data and BANK002's retail data. To get the full samples back, upload the four sample files again.
 
 ## 1. Setup
 
@@ -21,23 +18,42 @@ Then, at http://localhost:8000/admin/:
 1. Under **Users**, add `bank001` and `bank002`, each with a password.
 2. Under **Tenant users**, link `bank001` to BANK001, and `bank002` to BANK002.
 
-**"Load X"** below means, on http://localhost:8000: upload `X_credit.csv` as *Loans (credit)* and `X_payment_plan.csv` as *Installments (payment plan)*, then click **Sync now**.
+**How to upload and sync.** Every step below gives you a loans file, an installments file, or both. On http://localhost:8000:
+1. Choose Retail or Commercial at the top.
+2. For a loans file (its name ends in `_credit.csv`): choose *Loans (credit)* and *Replace all rows*, pick the file, and click **Upload**.
+3. For an installments file (its name ends in `_payment_plan.csv`): choose *Installments (payment plan)* and *Replace all rows*, pick the file, and click **Upload**.
+4. When everything is uploaded, click **Sync now**.
 
-Keep `auto_sync` off until section 4.
+**Before you start:** if `auto_sync` is running in a terminal, stop it with Ctrl+C. It normally runs next to the server and syncs new files by itself. Here, it could sync your files before you click **Sync now**, and the results could differ from this page. You will start it yourself in section 4.
 
 ## 2. The four scenarios
 
 Do these in order.
 
-| # | Log in as | Loan type | Do this | You should see |
-|---|---|---|---|---|
-| 1 | `bank001` | Retail | Load `bank001_retail` | Success: 2 loans and 2 installments |
-| 2 | `bank002` | Retail | Load `bank002_retail` | Success: 5 loans and 5 installments. **Only `B2_` loans in the table** |
-| 3 | `bank001` | Commercial | Load `bank001_commercial` | Success: 3 loans and 3 installments |
-| 4 | `bank001` | Retail | Only look | **Still 2 rows**, all starting with `B1_RETAIL` |
-| 5 | `bank001` | Retail | Load `bank001_retail_new` | **4 rows, not 6** |
-| 6 | `bank001` | Retail | Upload `broken_date_credit.csv` as Loans, then sync | **Failed. The old data was kept**, still 4 rows |
+**Step 1. Give BANK001 retail loans.** Log in as `bank001` and choose Retail.
+- Upload `bank001_retail_credit.csv` as loans and `bank001_retail_payment_plan.csv` as installments, then sync.
+- You should see "Success: 2 loans and 2 installments."
 
+**Step 2. Give BANK002 retail loans.** Log out, log in as `bank002` and choose Retail.
+- Upload `bank002_retail_credit.csv` as loans and `bank002_retail_payment_plan.csv` as installments, then sync.
+- You should see "Success: 5 loans and 5 installments." The table has **only loans starting with `B2_`**, none from BANK001.
+
+**Step 3. Give BANK001 commercial loans.** Log in as `bank001` again and choose Commercial.
+- Upload `bank001_commercial_credit.csv` as loans and `bank001_commercial_payment_plan.csv` as installments, then sync.
+- You should see "Success: 3 loans and 3 installments."
+
+**Step 4. Check that BANK001's retail loans didn't change.** Stay logged in as `bank001` and switch to Retail. Don't upload anything.
+- The table **still has 2 loans**, both starting with `B1_RETAIL`.
+
+**Step 5. Replace BANK001's retail loans.** Stay in Retail.
+- Upload `bank001_retail_new_credit.csv` as loans and `bank001_retail_new_payment_plan.csv` as installments, then sync.
+- You should see "Success: 4 loans and 4 installments." The table has **4 loans, not 6**: the 2 old ones are gone.
+
+**Step 6. Send a broken file.** Stay in Retail.
+- Upload `broken_date_credit.csv` as loans, then sync. There is no installments file in this step.
+- You should see "Failed: validation failed. The old data was kept." The table **still has the 4 loans** from step 5.
+
+What this shows:
 - Banks are separate: steps 2 and 4
 - Retail and commercial are separate: steps 3 and 4
 - New data replaces old data: step 5
@@ -45,14 +61,13 @@ Do these in order.
 
 ## 3. Validation
 
-Continue as `bank001` in Retail. Each broken file has exactly one mistake, so you should see one error. Row 3 is line 4 of the file, because line 1 holds the column names. After every step, there are still 4 rows.
+Continue as `bank001` in Retail. Each broken file has exactly one mistake, so you should see one error.
 
 | Upload, then sync | The mistake | The error |
 |---|---|---|
-| `broken_date_credit.csv` as Loans (step 6 above) | Row 3 has the date `20251345` | `loan_start_date`: this day does not exist |
+| `broken_date_credit.csv` as Loans | Row 3 has the date `20251345` | `loan_start_date`: this day does not exist |
 | `missing_amount_credit.csv` as Loans | Row 3 has no amount | `original_loan_amount`: required value is missing |
 | `bank001_retail_new_credit.csv` as Loans, **and** `unknown_loan_payment_plan.csv` as Installments | Row 3 belongs to `B1_UNKNOWN` | `loan_account_number`: no such loan in the credit file |
-| `bank001_retail_new_payment_plan.csv` as Installments | None | Success: 4 loans and 4 installments |
 
 ## 4. The other rules
 
@@ -65,11 +80,11 @@ Continue as `bank001` in Retail. Each broken file has exactly one mistake, so yo
 | `nominal_interest_rate` | `45`, `45%`, `%45`, `0.45`, `4500 bps` | `0.45` |
 | `loan_status_code` | `K`, `Kapalı`, `KAPALI`, `Paid`, `Closed` | `CLOSED` |
 
-**Bank update (R1).** This changes the amount of `B2_RETAIL_1` to 99999 and adds `B2_RETAIL_6`:
-```bash
-curl -H "X-API-Key: bank002-secret" -F loan_type=RETAIL -F file_kind=credit -F "file=@tests/files/bank002_retail_update_credit.csv" http://localhost:8000/bank/update
-```
-The answer says `"row_count":6`. The website still shows 5 loans, because only a sync changes the warehouse (R6). As `bank002`, click **Sync now**: now there are 6 loans.
+**Bank update (R1).** An update keeps the rows that are already at the bank. The file has 2 rows: a new amount for `B2_RETAIL_1`, and a new loan `B2_RETAIL_6`. Log in as `bank002` and choose Retail.
+1. Next to *Loans (credit)*, choose *Update or add rows* instead of *Replace all rows*.
+2. Pick `bank002_retail_update_credit.csv` and click **Upload**. You should see "The bank now has 6 rows".
+3. Look at the table: it still shows 5 loans, because only a sync changes the warehouse (R6).
+4. Click **Sync now**. Now there are 6 loans, and `B2_RETAIL_1` has the amount 99999.
 
 **Login (R9).** Without a token, the answer ends with `401`:
 ```bash
@@ -88,11 +103,3 @@ curl -w ' %{http_code}\n' -H "Authorization: Bearer $TOKEN" "http://localhost:80
 .venv/bin/python manage.py auto_sync
 ```
 Upload `bank001_retail_credit.csv` and `bank001_retail_payment_plan.csv` as `bank001`, but don't click Sync now. Within about a minute, the terminal shows `BANK001 RETAIL: SUCCESS`. If it checks between your two uploads, it first shows `FAILED`. That is normal: the two files don't match yet. Stop it with Ctrl+C.
-
-**Large files (R7).** See "Large files" in `README.md`.
-
-## 5. Common problems
-
-- **"Please log in." or "Token is expired":** a login lasts one hour. Log in again.
-- **"No data yet.":** check the loan type at the top, upload both files, and click Sync now.
-- **"That port is already in use.":** the server is already running in another terminal.

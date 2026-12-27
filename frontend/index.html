@@ -50,6 +50,10 @@
         <option value="credit">Loans (credit)</option>
         <option value="payment_plan">Installments (payment plan)</option>
       </select>
+      <select id="upload-mode" aria-label="Replace or update">
+        <option value="upload">Replace all rows</option>
+        <option value="update">Update or add rows</option>
+      </select>
       <input id="upload-file" type="file" accept=".csv" aria-label="CSV file" required>
       <button id="upload-button">Upload</button>
     </form>
@@ -175,6 +179,7 @@ async function uploadFile(event) {
   form.append("tenant_id", tenantId);
   form.append("loan_type", loanType);
   form.append("file_kind", get("upload-kind").value);
+  form.append("mode", get("upload-mode").value);
   form.append("file", get("upload-file").files[0]);
 
   get("upload-button").disabled = true;
@@ -185,7 +190,7 @@ async function uploadFile(event) {
 
   if (answer.status === 200) {
     get("upload-message").textContent =
-      "Uploaded " + answer.data.row_count + " rows for " + loanType + ". Once both files are uploaded, click Sync now.";
+      "Uploaded. The bank now has " + answer.data.row_count + " rows in this " + loanType + " file. Once both files are uploaded, click Sync now.";
   } else {
     get("upload-message").className = "error";
     get("upload-message").textContent = "Failed: " + answer.data.detail;

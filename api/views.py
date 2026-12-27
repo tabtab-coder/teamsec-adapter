@@ -149,7 +149,9 @@ class ProfilingView(APIView):
 
 
 class UploadView(APIView):
-    """POST /api/upload   form fields: tenant_id, loan_type, file_kind, file
+    """POST /api/upload   form fields: tenant_id, loan_type, file_kind, file, mode
+
+    mode is "upload" (the file replaces all rows) or "update" (it changes or adds rows).
 
     Passes the file on to the bank, so that the browser never sees the bank's API key.
     """
@@ -160,6 +162,9 @@ class UploadView(APIView):
         file = request.FILES.get("file")
         if file is None:
             return Response({"detail": "no file sent"}, status=400)
+        mode = request.data.get("mode", "upload")
+        if mode not in ("upload", "update"):
+            return Response({"detail": "mode must be upload or update"}, status=400)
 
         # MultipartEncoder sends the file in small pieces instead of loading it into memory.
         form = MultipartEncoder(
@@ -171,7 +176,7 @@ class UploadView(APIView):
         )
         headers = {"X-API-Key": get_api_key(tenant_id), "Content-Type": form.content_type}
         try:
-            answer = requests.post(f"{settings.BANK_URL}/upload", data=form, headers=headers, timeout=600)
+            answer = requests.post(f"{settings.BANK_URL}/{mode}", data=form, headers=headers, timeout=600)
             return Response(answer.json(), status=answer.status_code)
         except requests.RequestException:
             return Response({"detail": "the bank can't be reached"}, status=502)

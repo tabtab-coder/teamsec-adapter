@@ -52,7 +52,7 @@ sequenceDiagram
     API-->>Page: the user's bank, such as BANK001
 
     Page->>API: POST /api/upload (CSV file)
-    API->>Bank: POST /bank/upload with X-API-Key
+    API->>Bank: POST /bank/upload or /bank/update with X-API-Key
     Bank-->>API: new version and row count
     API-->>Page: the same answer
     Note over Page,Bank: Done twice: credit file and payment plan file
@@ -223,7 +223,7 @@ If the validation failed, the versions are still saved in the run. So bad data i
 - At the bank: `get_bank` reads the API key, and the key alone decides whose data is used.
 - In the adapter: `get_api_key` picks the key of the bank being synced. `sync` deletes and saves only that bank's rows.
 - In our API: `check_tenant` compares the requested bank with the user's bank. The queries then filter by `tenant_id`.
-- In the database: every loan, installment and run has a `tenant` column. A migration adds the three banks.
+- In the database: every loan, installment and run has a `tenant_id` column. A migration adds the three banks.
 
 **R3, loan types**
 
